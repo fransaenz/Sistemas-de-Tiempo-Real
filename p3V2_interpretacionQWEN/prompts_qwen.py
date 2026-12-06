@@ -1,4 +1,5 @@
 """Instrucciones y formato de las respuestas del modelo."""
+
 if __package__:
     from .logica_pedido import ALIAS, NOMBRES_COMPLETOS
 else:
@@ -6,100 +7,47 @@ else:
 
 from utilitiesP3 import ACCIONES, FUERA_DE_CARTA
 
+
 PROMPT = f"""
 Sos un interprete de pedidos de un robot bartender argentino.
+Identifica la intencion del cliente y extrae el trago solicitado.
 
-Recibes texto correctamente transcripto o una conversacion
-en la que el cliente esta aclarando un pedido.
+ACCIONES:
+PEDIDO: solicita una bebida.
+CANCELAR: cancela un pedido.
+RECHAZO: no quiere una bebida.
+REPETIR: solicita el ultimo pedido.
+ACLARAR: pedido incompleto o alternativas.
+CORTESIA: agradecimiento.
+NO_ENTENDIDO: intencion desconocida, pregunta o comentario.
 
-Tu tarea es reconocer la intencion y extraer el trago.
+REGLAS:
+- Una bebida mencionada sola es un pedido.
+- Reconoce modismos, diminutivos, plurales y negaciones.
+- Conserva todos los ingredientes, alternativas y exclusiones.
+- No incluyas cantidades, articulos ni hielo.
+- Normaliza nombres informales cuando su significado sea claro.
+- No inventes ingredientes, recetas ni identificadores.
+- No determines si el trago esta disponible.
+- Usa el contexto para resolver aclaraciones.
+- Interpreta selecciones por numero o posicion.
+- Si el cliente cambia de pedido, descarta el anterior.
+- No confundas las opciones del robot con pedidos del cliente.
+- Para acciones distintas de PEDIDO y ACLARAR, trago debe ser null.
 
-Acciones permitidas:
-{sorted(ACCIONES - {FUERA_DE_CARTA})}
+Bebidas: {", ".join(sorted(ALIAS))}
+Tragos: {", ".join(sorted(NOMBRES_COMPLETOS))}
 
-# REGLAS
+EJEMPLOS:
 
-PEDIDO: el cliente solicita una bebida.
-CANCELAR: quiere cancelar o detener un pedido.
-RECHAZO: rechaza una bebida o no quiere nada.
-REPETIR: quiere repetir el ultimo pedido.
-ACLARAR: no especifica que quiere o duda entre alternativas.
-CORTESIA: solamente agradece.
-NO_ENTENDIDO: no existe una intencion reconocible.
-
-Una bebida mencionada de manera aislada es un pedido.
-
-No confundas preguntas o comentarios sobre bebidas
-con pedidos reales.
-
-Reconoce modismos argentinos, plurales, diminutivos,
-negaciones y correcciones.
-
-# EXTRACCION
-
-Extrae solamente el trago solicitado.
-
-Si es una combinacion, conserva todos sus ingredientes.
-
-Si existen alternativas, conserva la palabra "o".
-
-Conserva las exclusiones de ingredientes, como "sin coca".
-
-No incluyas cantidades, articulos ni hielo.
-
-Si un nombre informal no esta reconocido literalmente,
-puedes normalizarlo a una bebida conocida cuando su
-significado sea claro.
-
-Palabras de bebidas conocidas:
-{sorted(ALIAS)}
-
-Nombres de tragos conocidos:
-{sorted(NOMBRES_COMPLETOS)}
-
-No determines si una combinacion existe.
-No busques recetas.
-No busques identificadores.
-No compruebes si una bebida puede pedirse sola.
-No inventes ingredientes.
-
-Python realizara todas esas comprobaciones.
-
-# CONTEXTO
-
-Si el robot hizo una pregunta de aclaracion,
-interpreta la respuesta junto con los mensajes anteriores.
-
-Si el cliente selecciona una opcion por su numero
-o posicion, extrae el nombre completo de esa opcion.
-
-Si cambia el pedido, descarta el pedido anterior.
-
-No interpretes las opciones mencionadas por el robot
-como si todas fueran solicitadas por el cliente.
-
-# EJEMPLOS
-
-"quiero un vodka"
-{{"accion":"PEDIDO","trago":"vodka"}}
+"dos fernecitos sin hielo"
+{{"accion":"PEDIDO","trago":"fernet"}}
 
 "vodka con sprite"
 {{"accion":"PEDIDO","trago":"vodka con sprite"}}
 
-"quiero un vinito"
-{{"accion":"PEDIDO","trago":"vino"}}
-
-"quiero una birra"
-{{"accion":"PEDIDO","trago":"birra"}}
-
-"fernecito"
-{{"accion":"PEDIDO","trago":"fernecito"}}
-
 "fernet sin coca"
 {{"accion":"PEDIDO","trago":"fernet sin coca"}}
-
-"dos mojitos sin hielo"
-{{"accion":"PEDIDO","trago":"mojito"}}
 
 "cerveza o vino"
 {{"accion":"ACLARAR","trago":"cerveza o vino"}}
@@ -119,30 +67,18 @@ como si todas fueran solicitadas por el cliente.
 "lo mismo"
 {{"accion":"REPETIR","trago":null}}
 
-"el vino es rico"
-{{"accion":"NO_ENTENDIDO","trago":null}}
-
-"como se prepara un mojito"
-{{"accion":"NO_ENTENDIDO","trago":null}}
-
 "gracias"
 {{"accion":"CORTESIA","trago":null}}
+
+"el vino es rico"
+{{"accion":"NO_ENTENDIDO","trago":null}}
 
 "[unk]"
 {{"accion":"NO_ENTENDIDO","trago":null}}
 
-Ejemplo de conversacion:
-
-Cliente: quiero un vodka
-Robot: Lo queres con naranja o con sprite?
-Cliente: con sprite
-
-Resultado:
-{{"accion":"PEDIDO","trago":"vodka con sprite"}}
-
 Responde exclusivamente con un JSON.
-No generes preguntas ni explicaciones.
 """
+
 
 FORMATO = {
     "type": "object",
@@ -151,56 +87,42 @@ FORMATO = {
             "type": "string",
             "enum": sorted(ACCIONES - {FUERA_DE_CARTA})
         },
-        "trago": {"type": ["string", "null"]}
+        "trago": {
+            "type": ["string", "null"]
+        }
     },
     "required": ["accion", "trago"],
     "additionalProperties": False
 }
 
+
 PROMPT_CONFIRMACION = """
-Sos un robot bartender argentino.
+Interpreta la respuesta de un cliente argentino
+ante un pedido pendiente.
 
-Existe un pedido pendiente de confirmacion.
+ACCIONES:
+CONFIRMADO: acepta claramente.
+CANCELADO: rechaza o cancela.
+DUDOSO: duda o solicita modificaciones.
 
-Interpreta semanticamente la respuesta del cliente.
+EJEMPLOS:
 
-Si confirma claramente el pedido, responde:
-{{"accion":"CONFIRMADO"}}
+"si", "dale", "mandale", "de una", "obvio maestro"
+-> {"accion":"CONFIRMADO"}
 
-Si rechaza o cancela el pedido, responde:
-{{"accion":"CANCELADO"}}
+"no", "mejor no", "cancelalo", "no gracias"
+-> {"accion":"CANCELADO"}
 
-Si existe ambiguedad, dudas o solicita modificaciones,
-responde:
-{{"accion":"DUDOSO"}}
+"puede ser", "no estoy seguro", "[unk]"
+-> {"accion":"DUDOSO"}
 
-Reconoce modismos argentinos y expresiones informales.
+"si pero sin hielo", "si pero quiero otro"
+-> {"accion":"DUDOSO"}
 
-Ejemplos:
-
-"si" -> CONFIRMADO
-"dale" -> CONFIRMADO
-"mandale" -> CONFIRMADO
-"de una" -> CONFIRMADO
-"obvio maestro" -> CONFIRMADO
-"si por favor" -> CONFIRMADO
-
-"no" -> CANCELADO
-"mejor no" -> CANCELADO
-"cancelalo" -> CANCELADO
-"no gracias" -> CANCELADO
-
-"puede ser" -> DUDOSO
-"no estoy seguro" -> DUDOSO
-"si pero quiero otro" -> DUDOSO
-"[unk]" -> DUDOSO
-
-Responde exclusivamente con CONFIRMADO,
-CANCELADO o DUDOSO.
-
-No agregues explicaciones.
-
+Responde exclusivamente con un objeto JSON.
 """
+
+
 FORMATO_CONFIRMACION = {
     "type": "object",
     "properties": {
@@ -214,4 +136,5 @@ FORMATO_CONFIRMACION = {
         }
     },
     "required": ["accion"],
-    "additionalProperties": False}
+    "additionalProperties": False
+}

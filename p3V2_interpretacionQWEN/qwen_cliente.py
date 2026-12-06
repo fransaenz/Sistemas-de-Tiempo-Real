@@ -1,5 +1,6 @@
+from logica_pedido import interpretar_pedido_local
 import json
-import ollama
+import urllib.request
 
 if __package__:
     from .prompts_qwen import (
@@ -8,6 +9,7 @@ if __package__:
         PROMPT_CONFIRMACION,
         FORMATO_CONFIRMACION
     )
+    from .logica_pedido import confirmar_pedido_local
 else:
     from prompts_qwen import (
         PROMPT,
@@ -15,26 +17,88 @@ else:
         PROMPT_CONFIRMACION,
         FORMATO_CONFIRMACION
     )
+    from logica_pedido import confirmar_pedido_local
 
-from utilitiesP3 import PEDIDO, ACLARAR
+from utilitiesP3 import PEDIDO, ACLARAR, NO_ENTENDIDO
 
-MODELO = "qwen2.5:3b"
+URL = "http://127.0.0.1:8080/v1/chat/completions"
+MODELO = "qwen-bartender"
+#Creamos una función genérica que pueda utilizarse tanto para interpretar pedidos como para confirmar pedidos.
+def consultar_qwen(prompt, historial, formato):
+
+    datos = {
+        "model": MODELO,
+        "messages": [
+            {"role": "system", "content": prompt}
+        ] + historial,
+        "temperature": 0,
+        "max_tokens": 64,
+        "stream": False,
+        "response_format": {
+            "type": "json_object",
+            "schema": formato
+        }
+    }
+
+    solicitud = urllib.request.Request(
+        URL,
+        data=json.dumps(datos).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
+            resultado = json.loads(respuesta.read())
+
+        resultado = json.loads(
+            resultado["choices"][0]["message"]["content"]
+        )
+
+        # Verificar que sea un diccionario.
+        if not isinstance(resultado, dict):
+            return None
+
+        # Verificar los campos requeridos.
+        if set(resultado) != set(formato["required"]):
+            return None
+
+        # Verificar que la accion sea valida.
+        if resultado["accion"] not in formato["properties"]["accion"]["enum"]:
+            return None
+
+        # Verificar el tipo de dato del trago, si corresponde.
+        if "trago" in resultado:
+            if resultado["trago"] is not None and not isinstance(resultado["trago"], str):
+                return None
+
+        return resultado
+
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+       print("Error de comunicacion con Qwen:", error)
+       return None
 
 
 def interpretar(historial):
 
-    respuesta = ollama.chat(
-        model=MODELO,
-        messages=[
-            {"role": "system", "content": PROMPT}
-        ] + historial,
-        format=FORMATO,
-        options={"temperature": 0},
-        keep_alive=-1
+    # Resolver localmente solo pedidos iniciales sin contexto.
+    if len(historial) == 1:
+        resultado = interpretar_pedido_local(
+            historial[0]["content"]
+        )
+
+        if resultado is not None:
+            return resultado
+
+    # Interpretacion semantica.
+    resultado = consultar_qwen(
+        PROMPT,
+        historial,
+        FORMATO
     )
 
-    resultado = json.loads(respuesta.message.content)
-
+    if resultado is None:
+        return {"accion": NO_ENTENDIDO, "trago": None}
     if resultado["accion"] not in {PEDIDO, ACLARAR}:
         resultado["trago"] = None
 
@@ -47,23 +111,18 @@ def interpretar(historial):
 
 def confirmar_pedido(texto):
 
-    respuesta = ollama.chat(
-        model=MODELO,
-        messages=[
-            {
-                "role": "system",
-                "content": PROMPT_CONFIRMACION
-            },
-            {
-                "role": "user",
-                "content": texto
-            }
-        ],
-        format=FORMATO_CONFIRMACION,
-        options={"temperature": 0},
-        keep_alive=-1
+    resultado = confirmar_pedido_local(texto)
+
+    if resultado is not None:
+        return resultado
+
+    resultado = consultar_qwen(
+        PROMPT_CONFIRMACION,
+        [{"role": "user", "content": texto}],
+        FORMATO_CONFIRMACION
     )
 
-    resultado = json.loads(respuesta.message.content)
+    if resultado is None:
+        return {"accion": "DUDOSO"}
 
     return resultado

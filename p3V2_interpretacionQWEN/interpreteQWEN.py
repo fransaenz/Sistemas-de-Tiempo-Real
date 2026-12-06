@@ -24,7 +24,7 @@ from utilitiesP3 import (
     PEDIDO, ACLARAR, CANCELAR, RECHAZO, CORTESIA_ACC, NO_ENTENDIDO
 )
 
-
+MAX_ACLARACIONES = 3
 def main():
     try:
         while True:
@@ -32,7 +32,7 @@ def main():
             historial = [{"role": "user", "content": texto}]
             resultado = interpretar(historial)
             id_trago = None
-
+            aclaraciones = 0
             # Resolver el pedido y sus posibles aclaraciones.
             while resultado["accion"] in {PEDIDO, ACLARAR}:
                 trago = resultado["trago"]
@@ -40,7 +40,13 @@ def main():
 
                 if resultado["accion"] == PEDIDO and id_trago is not None:
                     break
+                # Limitar la cantidad de aclaraciones consecutivas.
+                if aclaraciones >= MAX_ACLARACIONES:
+                    resultado = {"accion": NO_ENTENDIDO, "trago": None}
+                    id_trago = None
+                    break
 
+                aclaraciones += 1
                 if id_trago is not None:
                     opciones = [id_trago]
                 resultado["accion"] = ACLARAR
@@ -50,7 +56,6 @@ def main():
                 historial.append({"role": "assistant", "content": pregunta})
 
                 texto = escucharVosk()
-                historial.append({"role": "user", "content": texto})
 
                 # Selección numérica directa: no requiere otra llamada a Qwen.
                 if texto.strip().isdigit():
@@ -59,6 +64,8 @@ def main():
                         id_trago = opciones[seleccion - 1]
                         resultado = {"accion": PEDIDO, "trago": nombre_trago(id_trago)}
                         break
+
+                historial.append({"role": "user", "content": texto})
 
                 resultado = interpretar(historial)
 

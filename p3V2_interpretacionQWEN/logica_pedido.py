@@ -213,3 +213,58 @@ def generar_json(accion, id_trago=None, cantidad=1, con_hielo=True):
         "cantidad": cantidad,
         "con_hielo": con_hielo
     }
+
+def confirmar_pedido_local(texto):
+
+    # Normalizar el texto reconocido por Vosk.
+    texto = normalizar(texto or "")
+
+    afirmativas = {
+        "si", "dale", "mandale", "de una",
+        "confirmo", "si por favor", "obvio",
+        "obvio maestro"
+    }
+
+    negativas = {
+        "no", "cancelar", "cancelalo",
+        "mejor no", "no gracias"
+    }
+
+    # Coincidencia exacta con una afirmacion.
+    if texto in afirmativas:
+        return {"accion": "CONFIRMADO"}
+
+    # Coincidencia exacta con una negacion.
+    if texto in negativas:
+        return {"accion": "CANCELADO"}
+
+    # Transcripcion vacia o desconocida.
+    if texto in {"", "unk"}:
+        return {"accion": "DUDOSO"}
+
+    # La expresion requiere interpretacion semantica.
+    return None
+
+def interpretar_pedido_local(texto):
+
+    texto = normalizar(texto or "")
+
+    # Bebida mencionada de forma aislada.
+    if texto in ALIAS or texto in NOMBRES_COMPLETOS:
+        return {"accion": PEDIDO, "trago": texto}
+
+    # Reconocer una solicitud directa.
+    coincidencia = re.fullmatch(
+        r"(?:quiero|dame|preparame) (?:un |una )?(.+)",
+        texto
+    )
+
+    if coincidencia:
+        trago = coincidencia.group(1)
+
+        # Comprobar que el trago sea conocido.
+        if trago in ALIAS or trago in NOMBRES_COMPLETOS:
+            return {"accion": PEDIDO, "trago": trago}
+
+    # Requiere interpretacion semantica.
+    return None
