@@ -8,12 +8,6 @@ from vosk import Model, KaldiRecognizer
 # Importamos la función de corrección desde tu archivo utilities.py
 from .utilities import corregir_por_similitud
 
-q = queue.Queue()
-
-def callback(indata, frames, time, status):
-    if status:
-        print(status, file=sys.stderr)
-    q.put(bytes(indata))
 
 model_path = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
@@ -38,7 +32,13 @@ print(f"Usando micrófono ID {input_device}: {devices[input_device]['name']}")
 print("Escuchando... Hablá al micrófono (Ctrl+C para salir).")
 
 def escucharVosk():
-    
+    q = queue.Queue()
+        
+    def callback(indata, frames, time, status):
+        if status:
+                print(status, file=sys.stderr)
+        q.put(bytes(indata))
+
     rec = KaldiRecognizer(
         model,
         16000
@@ -64,17 +64,18 @@ def escucharVosk():
                     # Corrección por fuzzy matching/mapeo desde utilities
                     texto_final = corregir_por_similitud(texto_raw)
                     
-                    if texto_final:
-                        print("-> Texto reconocido:", texto_final)
-                        return texto_final
+                    if not texto_final or all(p == "[unk]" for p in texto_final.split()):
+                        continue
+                    print("-> Texto reconocido:", texto_final)
+                    return texto_final
                 else:
                     # Resultado Parcial
                     res_p = json.loads(rec.PartialResult())
                     texto_p_raw = res_p.get("partial", "").strip()
                     
                     # Corrección parcial desde utilities
-                    texto_parcial = corregir_por_similitud(texto_p_raw)
-                    
+                    texto_parcial = texto_p_raw
+
                     # Filtro: No vacío y No repetido consecutivamente
                     if texto_parcial and texto_parcial != ultimo_parcial:
                         print(f"   (escuchando: {texto_parcial})", end="\r")
