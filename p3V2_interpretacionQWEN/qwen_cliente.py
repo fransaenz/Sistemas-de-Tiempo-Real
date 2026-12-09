@@ -1,5 +1,6 @@
 import json
 import urllib.request
+from time import perf_counter
 
 if __package__:
     from .prompts_qwen import (
@@ -34,6 +35,23 @@ from utilitiesP3 import PEDIDO, ACLARAR, NO_ENTENDIDO
 
 URL = "http://127.0.0.1:8080/v1/chat/completions"
 MODELO = "qwen-bartender"
+
+
+# Funcion auxiliar para medir una llamada.
+def medir_llamada(funcion, etapa, medidas, *args):
+
+    if medidas is None:
+        return funcion(*args)
+
+    inicio = perf_counter()
+
+    try:
+        return funcion(*args)
+
+    finally:
+        medidas[etapa] = (
+            medidas.get(etapa, 0.0) + (perf_counter() - inicio)
+        )
 
 
 # Funcion generica para consultar al modelo.
@@ -110,12 +128,15 @@ def validar_interpretacion(resultado):
 
 
 # Interpretar un pedido inicial.
-def interpretar(historial):
+def interpretar(historial, medidas=None):
 
     # Intentar resolver pedidos simples mediante Python.
     if len(historial) == 1:
 
-        resultado = interpretar_pedido_local(
+        resultado = medir_llamada(
+            interpretar_pedido_local,
+            "python_local",
+            medidas,
             historial[0]["content"]
         )
 
@@ -123,7 +144,10 @@ def interpretar(historial):
             return resultado
 
     # Interpretacion semantica mediante Qwen.
-    resultado = consultar_qwen(
+    resultado = medir_llamada(
+        consultar_qwen,
+        "qwen",
+        medidas,
         PROMPT,
         historial,
         FORMATO
@@ -133,7 +157,7 @@ def interpretar(historial):
 
 
 # Interpretar una aclaracion sin enviar todo el historial.
-def interpretar_aclaracion(trago, texto, opciones_texto=""):
+def interpretar_aclaracion(trago, texto, opciones_texto="", medidas=None):
 
     mensaje = (
         f"Pendiente: {trago or 'sin identificar'}\n"
@@ -141,7 +165,10 @@ def interpretar_aclaracion(trago, texto, opciones_texto=""):
         f"Respuesta: {texto}"
     )
 
-    resultado = consultar_qwen(
+    resultado = medir_llamada(
+        consultar_qwen,
+        "qwen",
+        medidas,
         PROMPT_ACLARACION,
         [{"role": "user", "content": mensaje}],
         FORMATO
@@ -151,14 +178,22 @@ def interpretar_aclaracion(trago, texto, opciones_texto=""):
 
 
 # Confirmar un pedido.
-def confirmar_pedido(texto):
+def confirmar_pedido(texto, medidas=None):
 
-    resultado = confirmar_pedido_local(texto)
+    resultado = medir_llamada(
+        confirmar_pedido_local,
+        "python_local",
+        medidas,
+        texto
+    )
 
     if resultado is not None:
         return resultado
 
-    resultado = consultar_qwen(
+    resultado = medir_llamada(
+        consultar_qwen,
+        "qwen",
+        medidas,
         PROMPT_CONFIRMACION,
         [{"role": "user", "content": texto}],
         FORMATO_CONFIRMACION

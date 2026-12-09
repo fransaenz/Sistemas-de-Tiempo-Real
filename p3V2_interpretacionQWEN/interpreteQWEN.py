@@ -1,9 +1,11 @@
 """Programa principal: coordina el reconocimiento y la interpretación."""
 
 import json
+import os
 import sys
 from pathlib import Path
 from contextlib import redirect_stdout
+from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -49,11 +51,57 @@ from utilitiesP3 import PEDIDO, ACLARAR, NO_ENTENDIDO
 
 MAX_ACLARACIONES = 3
 
+# Activar mediciones mediante una variable de entorno.
+MEDIR_TIEMPOS = os.environ.get("STR_MEDIR_TIEMPOS") == "1"
 
-def emitir_json(respuesta):
-    """Emite exclusivamente una respuesta JSON."""
+
+def emitir_json(respuesta, medidas=None):
+    """Emite exclusivamente el JSON por stdout."""
 
     print(json.dumps(respuesta, ensure_ascii=False), flush=True)
+
+    if medidas is None:
+        return
+
+    fin_respuesta = perf_counter()
+
+    fin_habla = medidas.get("fin_habla")
+    fin_vosk = medidas["fin_vosk"]
+    fin_reconocimiento = medidas["fin_reconocimiento"]
+
+    rapidfuzz = medidas["rapidfuzz"]
+    python_local = medidas.get("python_local", 0.0)
+    qwen = medidas.get("qwen", 0.0)
+
+    # Tiempo restante hasta entregar el texto al interprete.
+    entrega_texto = fin_reconocimiento - fin_vosk - rapidfuzz
+
+    # Validaciones, resolucion del pedido y emision del JSON.
+    resolucion_json = (
+        fin_respuesta - fin_reconocimiento - python_local - qwen
+    )
+
+    print("\n--- TIEMPOS DE RESPUESTA (ms) ---", file=sys.stderr)
+
+    if fin_habla is not None:
+        vosk = fin_vosk - fin_habla
+        print(f"Vosk: {vosk * 1000:.3f}", file=sys.stderr)
+    else:
+        print("Vosk: no disponible", file=sys.stderr)
+
+    print(f"RapidFuzz: {rapidfuzz * 1000:.3f}", file=sys.stderr)
+    print(f"Entrega del texto: {entrega_texto * 1000:.3f}", file=sys.stderr)
+    print(f"Python local: {python_local * 1000:.3f}", file=sys.stderr)
+    print(f"Qwen: {qwen * 1000:.3f}", file=sys.stderr)
+    print(f"Resolucion y JSON: {resolucion_json * 1000:.3f}", file=sys.stderr)
+
+    if fin_habla is not None:
+        total = fin_respuesta - fin_habla
+        print(f"TOTAL: {total * 1000:.3f}", file=sys.stderr)
+    else:
+        print("TOTAL: no disponible", file=sys.stderr)
+
+    print("---------------------------------\n", file=sys.stderr, flush=True)
 
 
 def llamar_modulo(funcion, *args):
@@ -63,12 +111,27 @@ def llamar_modulo(funcion, *args):
         return funcion(*args)
 
 
+def escuchar_con_medidas():
+
+    medidas = {} if MEDIR_TIEMPOS else None
+
+    texto = llamar_modulo(escucharVosk, medidas)
+
+    if not texto:
+        return texto, None
+
+    if medidas is not None:
+        medidas["fin_reconocimiento"] = perf_counter()
+
+    return texto, medidas
+
+
 def main():
 
     try:
         while True:
 
-            texto = llamar_modulo(escucharVosk)
+            texto, medidas = escuchar_con_medidas()
 
             if not texto:
                 continue
@@ -79,7 +142,8 @@ def main():
             # Interpretar el pedido inicial.
             resultado = llamar_modulo(
                 interpretar,
-                historial
+                historial,
+                medidas
             )
 
             id_trago = None
@@ -118,10 +182,10 @@ def main():
                     "opciones": opciones
                 }
 
-                emitir_json(respuesta)
+                emitir_json(respuesta, medidas)
 
                 # Escuchar la respuesta del cliente.
-                texto = llamar_modulo(escucharVosk)
+                texto, medidas = escuchar_con_medidas()
 
                 if not texto:
 
@@ -155,8 +219,7 @@ def main():
                     "content": texto
                 })
 
-                # Convertir los identificadores a nombres
-                # para que Qwen conozca las opciones disponibles.
+                # Convertir identificadores a nombres.
                 opciones_texto = " | ".join(
                     f"{i}. {nombre_trago(id_opcion)}"
                     for i, id_opcion in enumerate(opciones, start=1)
@@ -167,15 +230,14 @@ def main():
                     interpretar_aclaracion,
                     trago,
                     texto,
-                    opciones_texto
+                    opciones_texto,
+                    medidas
                 )
 
             # Pedido identificado correctamente.
             if resultado["accion"] == PEDIDO and id_trago is not None:
 
-                cantidad, con_hielo = obtener_cantidad_hielo(
-                    historial
-                )
+                cantidad, con_hielo = obtener_cantidad_hielo(historial)
 
                 pedido = generar_json(
                     PEDIDO,
@@ -184,22 +246,23 @@ def main():
                     con_hielo
                 )
 
-                emitir_json(pedido)
+                emitir_json(pedido, medidas)
 
                 # Esperar confirmacion del cliente.
                 while True:
 
-                    texto = llamar_modulo(escucharVosk)
+                    texto, medidas = escuchar_con_medidas()
 
                     if not texto:
                         continue
 
                     resultado_confirmacion = llamar_modulo(
                         confirmar_pedido,
-                        texto
+                        texto,
+                        medidas
                     )
 
-                    emitir_json(resultado_confirmacion)
+                    emitir_json(resultado_confirmacion, medidas)
 
                     confirmacion = resultado_confirmacion["accion"]
 
@@ -217,7 +280,7 @@ def main():
 
                 pedido = generar_json(resultado["accion"])
 
-                emitir_json(pedido)
+                emitir_json(pedido, medidas)
 
     except KeyboardInterrupt:
         pass
