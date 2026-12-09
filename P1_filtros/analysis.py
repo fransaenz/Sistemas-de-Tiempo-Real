@@ -4,16 +4,25 @@ import matplotlib.pyplot as plt
 from scipy.signal import spectrogram
 
 
+def potencia(audio):
+    """
+    Calcula la potencia media de una señal.
+    """
+    audio = np.asarray(audio, dtype=np.float64)
+
+    if len(audio) == 0:
+        raise ValueError("La señal está vacía")
+
+    return np.mean(audio ** 2)
+
+
 def calcular_snr(audio_senal, audio_ruido):
-    if len(audio_senal) == 0 or len(audio_ruido) == 0:
-        raise ValueError("Las señales no pueden estar vacías")
-
-    longitud = min(len(audio_senal), len(audio_ruido))
-    audio_senal = audio_senal[:longitud]
-    audio_ruido = audio_ruido[:longitud]
-
-    potencia_senal = np.mean(audio_senal ** 2)
-    potencia_ruido = np.mean(audio_ruido ** 2)
+    """
+    Calcula el SNR a partir de la potencia de la señal
+    y la potencia del ruido.
+    """
+    potencia_senal = potencia(audio_senal)
+    potencia_ruido = potencia(audio_ruido)
 
     if potencia_ruido == 0:
         return float("inf")
@@ -24,8 +33,41 @@ def calcular_snr(audio_senal, audio_ruido):
     return 10 * np.log10(potencia_senal / potencia_ruido)
 
 
+def calcular_snr_estimado(audio_voz_ruido, audio_ruido):
+    """
+    Estima el SNR cuando se dispone de una señal con voz y ruido
+    y de un segmento utilizado como referencia de ruido.
+
+    Se estima la potencia de voz restando la potencia de ruido
+    a la potencia total.
+    """
+    audio_voz_ruido = np.asarray(audio_voz_ruido, dtype=np.float64)
+    audio_ruido = np.asarray(audio_ruido, dtype=np.float64)
+
+    if len(audio_voz_ruido) == 0 or len(audio_ruido) == 0:
+        raise ValueError("Las señales no pueden estar vacías")
+
+    longitud = min(len(audio_voz_ruido), len(audio_ruido))
+    audio_voz_ruido = audio_voz_ruido[:longitud]
+    audio_ruido = audio_ruido[:longitud]
+
+    potencia_total = potencia(audio_voz_ruido)
+    potencia_ruido = potencia(audio_ruido)
+    potencia_voz = potencia_total - potencia_ruido
+
+    if potencia_voz <= 0 or potencia_ruido <= 0:
+        raise ValueError(
+            "No se puede estimar el SNR. "
+            "Revisá los segmentos de voz y ruido."
+        )
+
+    snr = 10 * np.log10(potencia_voz / potencia_ruido)
+
+    return snr, potencia_voz, potencia_ruido
+
+
 def mostrar_espectrograma(audio, frecuencia_muestreo, titulo):
-    frecuencias, tiempos, potencia = spectrogram(
+    frecuencias, tiempos, potencia_espectral = spectrogram(
         audio,
         fs=frecuencia_muestreo
     )
@@ -34,7 +76,7 @@ def mostrar_espectrograma(audio, frecuencia_muestreo, titulo):
     plt.pcolormesh(
         tiempos,
         frecuencias,
-        10 * np.log10(potencia + 1e-12),
+        10 * np.log10(potencia_espectral + 1e-12),
         shading="auto"
     )
     plt.title(titulo)
@@ -48,7 +90,10 @@ def mostrar_espectrograma(audio, frecuencia_muestreo, titulo):
 
 def evaluar_snr(ref_entrada, audio_entrada,
                 ref_salida, audio_salida, frecuencia_muestreo):
-
+    """
+    Evalúa el SNR de entrada y salida utilizando señales de referencia.
+    Las referencias deben estar alineadas temporalmente con los audios.
+    """
     inicio = int(0.8 * frecuencia_muestreo)
     fin = int(2.2 * frecuencia_muestreo)
 
