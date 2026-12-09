@@ -4,8 +4,8 @@ import numpy as np
 
 class ControlGanancia:
 
-    def __init__(self, nivel_objetivo=0.08,
-                 ganancia_maxima=2.0, suavizado=0.95):
+    def __init__(self, nivel_objetivo=0.05,
+                 ganancia_maxima=4.0, suavizado=0.85):
 
         self.nivel_objetivo = nivel_objetivo
         self.ganancia_maxima = ganancia_maxima
@@ -16,7 +16,6 @@ class ControlGanancia:
 
         rms = np.sqrt(np.mean(audio ** 2))
 
-        # Ajustar la ganancia solamente cuando hay voz
         if hay_voz and rms > 0.001:
 
             ganancia_deseada = min(

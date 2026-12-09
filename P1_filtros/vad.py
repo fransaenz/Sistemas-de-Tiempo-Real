@@ -6,8 +6,8 @@ class DetectorVoz:
 
     def __init__(
         self,
-        umbral_inicio=0.025,
-        umbral_fin=0.045,
+        umbral_inicio=0.003,
+        umbral_fin=0.0015,
         bloques_silencio=20,
         bloques_minimos=5
     ):
@@ -24,7 +24,6 @@ class DetectorVoz:
 
     def procesar_bloque(self, bloque):
 
-        # Calcular energía RMS del bloque
         rms = np.sqrt(np.mean(bloque ** 2))
 
         inicio_detectado = False
@@ -52,6 +51,7 @@ class DetectorVoz:
                 self.contador_silencio += 1
 
                 if self.contador_silencio >= self.bloques_silencio:
+
                     self.hablando = False
                     fin_detectado = True
                     self.contador_silencio = 0
